@@ -109,17 +109,28 @@ namespace Type_It_Out_Backend.Controllers
         [HttpPost("articles")]
         public async Task<IActionResult> CreateArticle(ArticlesRequestDto request)
         {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                              ?? User.FindFirst("sub")?.Value;
+
+            if (!int.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var author = await _context.Users.FindAsync(userId);
+
+            if (author == null)
+                return Unauthorized();
+
             var newArticle = new Article
             {
                 Title = request.Title,
                 Content = request.Content,
-                AuthorId = request.AuthorId
+                AuthorId = author.Id,
+                Author = author
             };
 
             _context.Articles.Add(newArticle);
             await _context.SaveChangesAsync();
 
-            var author = await _context.Users.FindAsync(newArticle.AuthorId);
             ArticlesResponseDto response = new()
             {
                 Id = newArticle.Id,
