@@ -44,7 +44,6 @@ namespace Type_It_Out_Backend.Controllers
             return Ok(user);
         }
 
-
         [Authorize]
         [HttpPut("profile")]
         public async Task<IActionResult> UpdateProfile(UpdateUserProfileDto dto)
@@ -97,6 +96,42 @@ namespace Type_It_Out_Backend.Controllers
         {
 
             var articles = await _context.Articles.Where(a => a.AuthorId == id).OrderByDescending(a => a.CreatedAt)
+                .Select(a => new ArticlesResponseDto
+                {
+                    Id = a.Id,
+                    Title = a.Title,
+                    Content = a.Content,
+                    CreatedAt = a.CreatedAt,
+                    UpdatedAt = a.UpdatedAt,
+                    LikesCount = a.Users.Count,
+                    CommentsCount = a.Comments.Count,
+                    Author = new AuthorDto
+                    {
+                        Id = a.Author.Id,
+                        Username = a.Author.Username,
+                        ProfileImageUrl = a.Author.ProfileImageUrl
+                    }
+                })
+                .ToListAsync();
+
+            return Ok(articles);
+        }
+
+
+        [Authorize]
+        [HttpGet("{id}/liked-articles")]
+        public async Task<IActionResult> GetLikedArticles(int id)
+        {
+            var userExists = await _context.Users
+                .AnyAsync(u => u.Id == id);
+
+            if (!userExists)
+                return NotFound(new { message = "User not found." });
+
+            var articles = await _context.Articles
+                .AsNoTracking()
+                .Where(a => a.Users.Any(u => u.Id == id))
+                .OrderByDescending(a => a.CreatedAt)
                 .Select(a => new ArticlesResponseDto
                 {
                     Id = a.Id,
