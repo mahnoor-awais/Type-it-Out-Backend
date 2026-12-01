@@ -9,9 +9,5 @@ namespace Type_It_Out_Backend.DTO.Articles
 
         [Required]
         public string Content { get; set; } = string.Empty;
-
-        [Required]
-        public int AuthorId { get; set; } = 0;
-
     }
 }
