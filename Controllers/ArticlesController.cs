@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using Type_It_Out_Backend.Data;
 using Type_It_Out_Backend.DTO.Articles;
+using Type_It_Out_Backend.DTOs.Articles;
 using Type_It_Out_Backend.DTOs.Comments;
 using Type_It_Out_Backend.Models;
 
@@ -19,6 +20,42 @@ namespace Type_It_Out_Backend.Controllers
         public async Task<IActionResult> Index()
         {
             var articles = await _context.Articles
+                .OrderByDescending(a => a.CreatedAt)
+                .Select(a => new ArticlesResponseDto
+                {
+                    Id = a.Id,
+                    Title = a.Title,
+                    Content = a.Content,
+                    CreatedAt = a.CreatedAt,
+                    UpdatedAt = a.UpdatedAt,
+                    LikesCount = a.Users.Count,
+                    CommentsCount = a.Comments.Count,
+                    Author = new AuthorDto
+                    {
+                        Id = a.Author.Id,
+                        Username = a.Author.Username,
+                        ProfileImageUrl = a.Author.ProfileImageUrl
+                    }
+                })
+                .ToListAsync();
+
+            return Ok(articles);
+        }
+
+        [Authorize]
+        [HttpGet("followingArticles")]
+        public async Task<IActionResult> GetFollowingArticles()
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                              ?? User.FindFirst("sub")?.Value;
+
+            if (!int.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var articles = await _context.Articles
+                .AsNoTracking()
+                .Where(a => _context.Follows.Any(f =>
+                    f.FollowerId == userId && f.FollowingId == a.AuthorId))
                 .OrderByDescending(a => a.CreatedAt)
                 .Select(a => new ArticlesResponseDto
                 {
@@ -72,17 +109,28 @@ namespace Type_It_Out_Backend.Controllers
         [HttpPost("articles")]
         public async Task<IActionResult> CreateArticle(ArticlesRequestDto request)
         {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                              ?? User.FindFirst("sub")?.Value;
+
+            if (!int.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var author = await _context.Users.FindAsync(userId);
+
+            if (author == null)
+                return Unauthorized();
+
             var newArticle = new Article
             {
                 Title = request.Title,
                 Content = request.Content,
-                AuthorId = request.AuthorId
+                AuthorId = author.Id,
+                Author = author
             };
 
             _context.Articles.Add(newArticle);
             await _context.SaveChangesAsync();
 
-            var author = await _context.Users.FindAsync(newArticle.AuthorId);
             ArticlesResponseDto response = new()
             {
                 Id = newArticle.Id,
@@ -341,7 +389,7 @@ namespace Type_It_Out_Backend.Controllers
             var articleExists = await _context.Articles
                 .AnyAsync(a => a.Id == articleId);
 
-            if(!articleExists)
+            if (!articleExists)
             {
                 return NotFound(new
                 {
@@ -371,6 +419,86 @@ namespace Type_It_Out_Backend.Controllers
                 message = "Comment deleted successfully."
             });
         }
+
+
+        [Authorize]
+        [HttpPut("{id:int}")]
+        public async Task<IActionResult> UpdateArticle(int id, UpdateArticleDto dto)
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                              ?? User.FindFirst("sub")?.Value;
+
+            if (!int.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var article = await _context.Articles
+                .FirstOrDefaultAsync(a => a.Id == id);
+
+            if (article == null)
+                return NotFound(new { message = "Article not found." });
+
+            if (article.AuthorId != userId)
+                return Forbid();
+
+            if (string.IsNullOrWhiteSpace(dto.Title) ||
+                string.IsNullOrWhiteSpace(dto.Content))
+            {
+                return BadRequest(new
+                {
+                    message = "Title and content cannot be empty."
+                });
+            }
+
+            article.Title = dto.Title.Trim();
+            article.Content = dto.Content.Trim();
+            article.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Article updated successfully.",
+                article.Id,
+                article.Title,
+                article.Content,
+                article.UpdatedAt
+            });
+        }
+
+
+        [Authorize]
+        [HttpDelete("{id:int}")]
+        public async Task<IActionResult> DeleteArticle(int id)
+        {
+            var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
+                              ?? User.FindFirst("sub")?.Value;
+
+            if (!int.TryParse(userIdClaim, out var userId))
+                return Unauthorized();
+
+            var article = await _context.Articles.Include(a => a.Users).FirstOrDefaultAsync(a => a.Id == id);
+
+            if (article == null)
+                return NotFound(new { message = "Article not found." });
+
+            if (article.AuthorId != userId)
+                return Forbid();
+
+            article.Users.Clear();
+            var comments = await _context.Comments
+                .Where(c => c.ArticleId == id)
+                .ToListAsync();
+            _context.Comments.RemoveRange(comments);
+            _context.Articles.Remove(article);
+
+            await _context.SaveChangesAsync();
+
+            return Ok(new
+            {
+                message = "Article deleted successfully."
+            });
+        }
+
 
     }
 }

@@ -26,3 +26,7 @@
 .idea/
 .DS_Store
 Thumbs.db
+
+# Secrets
+appsettings.json
+appsettings.Development.json
